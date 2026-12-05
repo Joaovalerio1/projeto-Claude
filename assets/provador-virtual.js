@@ -334,7 +334,30 @@
 
   var FIT_ADJUSTMENT = { ajustada: -0.3, normal: 0, folgada: 0.3 };
 
+  /* Camisa jogador é slim (mais justa): a recomendação é sempre o
+     tamanho que a pessoa usaria na versão torcedor + 1. As duas
+     tabelas seguem a mesma ordem de tamanhos (P a 3XL). */
+  var JOGADOR_SIZES_ABOVE_TORCEDOR = 1;
+
   function computeIdealIndex(gender, inputs) {
+    if (gender === "jogador") {
+      // tamanho torcedor pelo mesmo critério do ranking (empate fica com o menor)
+      var torcedorIdeal = computeIdealIndex("torcedor", inputs);
+      var torcedorOrder = getSizeOrder("torcedor");
+      var best = 0;
+      for (var k = 1; k < torcedorOrder.length; k++) {
+        if (
+          calculateSizeScoreRaw(torcedorOrder[k], "torcedor", torcedorIdeal) >
+          calculateSizeScoreRaw(torcedorOrder[best], "torcedor", torcedorIdeal)
+        ) {
+          best = k;
+        }
+      }
+      // +0.01: se o tamanho ideal estiver sem estoque e os vizinhos empatarem,
+      // a camisa slim fica com o maior
+      return best + JOGADOR_SIZES_ABOVE_TORCEDOR + 0.01;
+    }
+
     var heightIdx = continuousIndexFromValue(inputs.height, midpointsFor(gender, "height"));
     var baseIndex = heightIdx;
 
@@ -1128,6 +1151,9 @@
           " é a melhor correspondência para você.</p>" +
           unavailableNotice +
           betweenNotice +
+          (gender === "jogador"
+            ? '<p class="pv-hint">A versão jogador tem modelagem slim (mais justa), por isso indicamos 1 tamanho acima do que você usaria na versão torcedor.</p>'
+            : "") +
           '<div class="pv-explain"><h3>Como chegamos a esse resultado?</h3><ul>' +
           explainList +
           "</ul></div>" +
