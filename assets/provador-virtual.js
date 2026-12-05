@@ -122,7 +122,8 @@
 
   function normalizeText(str) {
     var s = String(str || "").toLowerCase();
-    return s.normalize ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : s;
+    var accents = new RegExp("[" + String.fromCharCode(0x300) + "-" + String.fromCharCode(0x36f) + "]", "g");
+    return s.normalize ? s.normalize("NFD").replace(accents, "") : s;
   }
 
   function productTags(product) {
