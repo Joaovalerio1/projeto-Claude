@@ -11,7 +11,8 @@
    esses cliques (nenhum sistema paralelo de variantes).
 
    As tabelas de medidas (SIZE_CHARTS) são os dados oficiais
-   fornecidos pela loja e não devem ser alterados aqui.
+   fornecidos pela loja (torcedor, jogador, feminina e retrô);
+   cada produto usa a tabela da sua versão.
    ============================================================ */
 
 (function () {
@@ -22,7 +23,7 @@
      ------------------------------------------------------------ */
 
   var SIZE_CHARTS = {
-    male: {
+    torcedor: {
       P: { length: [69, 71], width: [53, 55], height: [162, 170], weight: [50, 62] },
       M: { length: [71, 73], width: [55, 57], height: [170, 176], weight: [62, 78] },
       G: { length: [73, 75], width: [57, 58], height: [176, 182], weight: [78, 83] },
@@ -30,17 +31,57 @@
       "2XL": { length: [78, 81], width: [60, 62], height: [190, 195], weight: [90, 97] },
       "3XL": { length: [81, 83], width: [62, 64], height: [192, 197], weight: [97, 104] }
     },
-    female: {
+    jogador: {
+      P: { length: [67, 69], width: [49, 51], height: [162, 170], weight: [50, 62] },
+      M: { length: [69, 71], width: [51, 53], height: [170, 175], weight: [62, 75] },
+      G: { length: [71, 73], width: [53, 55], height: [175, 180], weight: [75, 80] },
+      GG: { length: [73, 76], width: [55, 57], height: [180, 185], weight: [80, 85] },
+      "2XL": { length: [76, 78], width: [57, 60], height: [185, 190], weight: [85, 90] },
+      "3XL": { length: [78, 79], width: [60, 63], height: [190, 195], weight: [90, 95] }
+    },
+    feminina: {
       P: { length: [61, 63], width: [40, 41], height: [150, 160] },
       M: { length: [63, 66], width: [41, 44], height: [160, 165] },
       G: { length: [66, 69], width: [44, 47], height: [165, 170] },
       GG: { length: [69, 71], width: [47, 50], height: [170, 175] }
+    },
+    retro: {
+      P: { length: [67, 67], width: [48, 48], height: [160, 165] },
+      M: { length: [70, 70], width: [50, 50], height: [165, 170] },
+      G: { length: [73.5, 73.5], width: [52.5, 52.5], height: [170, 175] },
+      GG: { length: [77, 77], width: [55, 55], height: [175, 178] },
+      "2XL": { length: [80, 80], width: [57, 57], height: [179, 184] }
     }
   };
 
+  /* A tabela oficial da camisa retrô não traz peso. Para o provador
+     conseguir usar o peso também nas retrô, estas faixas foram
+     ESTIMADAS a partir da altura e da largura de cada tamanho retrô,
+     comparando com as tabelas de torcedor/jogador (IMC de ~20 no P
+     até ~25 no 2XL). Usadas só no cálculo do provador — nunca são
+     exibidas na Tabela de Medidas, que mostra apenas dados oficiais. */
+  var ESTIMATED_WEIGHT = {
+    retro: {
+      P: [45, 58],
+      M: [58, 67],
+      G: [67, 75],
+      GG: [75, 82],
+      "2XL": [82, 92]
+    }
+  };
+
+  var CHART_TITLES = {
+    torcedor: "Versão Torcedor",
+    jogador: "Versão Jogador",
+    feminina: "Versão Feminina",
+    retro: "Camisa Retrô"
+  };
+
   var SIZE_ORDER = {
-    male: ["P", "M", "G", "GG", "2XL", "3XL"],
-    female: ["P", "M", "G", "GG"]
+    torcedor: ["P", "M", "G", "GG", "2XL", "3XL"],
+    jogador: ["P", "M", "G", "GG", "2XL", "3XL"],
+    feminina: ["P", "M", "G", "GG"],
+    retro: ["P", "M", "G", "GG", "2XL"]
   };
 
   /* Equivalências conhecidas entre nomenclaturas de variantes.
@@ -56,16 +97,14 @@
     "3XL": ["3XL", "3GG", "4G", "XXXL"]
   };
 
-  var FEMALE_KEYWORDS = ["feminin", "baby look", "babylook", "women", "woman", "ladies"];
-
   var EXPLANATION_FACTORS = {
-    male: [
+    withWeight: [
       "Altura compatível",
       "Peso compatível",
       "Formato corporal considerado",
       "Preferência de caimento considerada"
     ],
-    female: [
+    noWeight: [
       "Altura considerada",
       "Formato corporal considerado",
       "Preferência de caimento considerada"
@@ -74,24 +113,75 @@
 
   /* ------------------------------------------------------------
      2) IDENTIFICAÇÃO DO PRODUTO
-     ------------------------------------------------------------ */
+     ------------------------------------------------------------
+     Cada produto usa a tabela da sua versão. Ordem de checagem:
+     feminina > retrô > jogador > torcedor (padrão). As tags da loja
+     (Categoria_Feminina, Categoria_Retro, Versao_Jogador) são a
+     fonte principal; o título serve de reforço para produtos
+     cadastrados sem a tag. */
 
-  function getProductGender(product) {
-    var haystack = [
-      (product.tags || []).join(" "),
-      product.type || "",
-      product.title || ""
-    ]
-      .join(" ")
-      .toLowerCase();
+  function normalizeText(str) {
+    var s = String(str || "").toLowerCase();
+    return s.normalize ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : s;
+  }
 
-    for (var i = 0; i < FEMALE_KEYWORDS.length; i++) {
-      if (haystack.indexOf(FEMALE_KEYWORDS[i]) !== -1) {
-        return "female";
-      }
+  function productTags(product) {
+    var tags = product.tags || [];
+    if (typeof tags === "string") tags = tags.split(",");
+    return tags.map(function (t) {
+      return normalizeText(t).trim();
+    });
+  }
+
+  /* Camisas antigas cadastradas sem "retrô" no nome (ex.: "Camisa do
+     Brasil 2002 masculina"): ano de 1950 a 2015 no título e nenhuma
+     temporada atual (2025/2026, 25/26, 26/27). */
+  function looksLikeOldSeason(title) {
+    var years = title.match(/\b(19[5-9]\d|20(0\d|1[0-5]))\b/);
+    var current = /\b(202[4-9]|2[4-9]\/2[5-9])\b/.test(title);
+    return !!years && !current;
+  }
+
+  function getProductChartType(product) {
+    var tags = productTags(product);
+    var title = normalizeText(product.title);
+    var type = normalizeText(product.type);
+    var text = title + " " + type;
+
+    function hasTag(name) {
+      return tags.indexOf(name) !== -1;
     }
 
-    return "male";
+    if (
+      hasTag("categoria_feminina") ||
+      /feminin|baby ?look|\bwomen\b|\bwoman\b|ladies/.test(text)
+    ) {
+      return "feminina";
+    }
+
+    if (hasTag("categoria_retro") || /\bretro\b/.test(text) || looksLikeOldSeason(title)) {
+      return "retro";
+    }
+
+    if (hasTag("versao_jogador") || /\bjogador\b|\bplayer\b/.test(text)) {
+      return "jogador";
+    }
+
+    return "torcedor";
+  }
+
+  /* Mantido por compatibilidade: o restante do arquivo chama a
+     "versão" do produto de gender. */
+  var getProductGender = getProductChartType;
+
+  function chartUsesWeight(gender) {
+    return gender !== "feminina";
+  }
+
+  function weightRangeFor(gender, size) {
+    var row = SIZE_CHARTS[gender][size];
+    if (row.weight) return row.weight;
+    return ESTIMATED_WEIGHT[gender] ? ESTIMATED_WEIGHT[gender][size] : null;
   }
 
   function getSizeChart(gender) {
@@ -212,7 +302,7 @@
     var chart = getSizeChart(gender);
 
     return order.map(function (size) {
-      var range = chart[size][dimension];
+      var range = dimension === "weight" ? weightRangeFor(gender, size) : chart[size][dimension];
       return (range[0] + range[1]) / 2;
     });
   }
@@ -247,7 +337,7 @@
     var heightIdx = continuousIndexFromValue(inputs.height, midpointsFor(gender, "height"));
     var baseIndex = heightIdx;
 
-    if (gender === "male") {
+    if (chartUsesWeight(gender) && !isNaN(inputs.weight)) {
       var weightIdx = continuousIndexFromValue(inputs.weight, midpointsFor(gender, "weight"));
       baseIndex = heightIdx * 0.55 + weightIdx * 0.45;
     }
@@ -601,7 +691,17 @@
 
     var order = getSizeOrder(gender);
     var chart = getSizeChart(gender);
-    var isMale = gender === "male";
+    var showWeight = order.every(function (size) {
+      return !!chart[size].weight;
+    });
+
+    function num(n) {
+      return String(n).replace(".", ",");
+    }
+
+    function fmt(range, unit) {
+      return (range[0] === range[1] ? num(range[0]) : num(range[0]) + "–" + num(range[1])) + " " + unit;
+    }
 
     var rows = order
       .map(function (size) {
@@ -613,32 +713,28 @@
           '"><td><strong>' +
           size +
           "</strong></td><td>" +
-          data.length[0] +
-          "–" +
-          data.length[1] +
-          " cm</td><td>" +
-          data.width[0] +
-          "–" +
-          data.width[1] +
-          " cm</td><td>" +
-          data.height[0] +
-          "–" +
-          data.height[1] +
-          " cm</td>" +
-          (isMale ? "<td>" + data.weight[0] + "–" + data.weight[1] + " kg</td>" : "") +
+          fmt(data.length, "cm") +
+          "</td><td>" +
+          fmt(data.width, "cm") +
+          "</td><td>" +
+          fmt(data.height, "cm") +
+          "</td>" +
+          (showWeight ? "<td>" + fmt(data.weight, "kg") + "</td>" : "") +
           "</tr>"
         );
       })
       .join("");
 
     var html =
-      '<div class="pv-modal-header"><div class="pv-modal-heading"><h2>Tabela de Medidas</h2><p>' +
+      '<div class="pv-modal-header"><div class="pv-modal-heading"><h2>Tabela de Medidas — ' +
+      CHART_TITLES[gender] +
+      "</h2><p>" +
       escapeHtml(product.title) +
       '</p></div><button type="button" class="pv-close" data-pv-close aria-label="Fechar">' +
       ICON_CLOSE +
       "</button></div>" +
       '<div class="pv-modal-content"><table class="pv-chart-table"><thead><tr><th>Tamanho</th><th>Comprimento</th><th>Largura</th><th>Altura</th>' +
-      (isMale ? "<th>Peso</th>" : "") +
+      (showWeight ? "<th>Peso</th>" : "") +
       "</tr></thead><tbody>" +
       rows +
       "</tbody></table>" +
@@ -875,7 +971,14 @@
 
     function renderStep2() {
       var gender = getProductGender(product);
-      var isMale = gender === "male";
+      var stepHint = "";
+      if (gender === "feminina") {
+        stepHint =
+          '<p class="pv-hint">Para camisas femininas, o peso não segue uma tabela oficial — usamos altura, formato do corpo e caimento para a recomendação.</p>';
+      } else if (gender === "retro") {
+        stepHint =
+          '<p class="pv-hint">Camisas retrô têm modelagem própria: usamos altura, peso, formato do corpo e caimento com base nas medidas da peça retrô.</p>';
+      }
 
       bodyEl.innerHTML =
         '<div class="pv-modal-header"><div class="pv-modal-heading"><h2>Como é o seu corpo?</h2><p>Não precisa saber suas medidas. Escolha a opção que mais se parece com você.</p></div><button type="button" class="pv-close" data-pv-close aria-label="Fechar">' +
@@ -909,9 +1012,7 @@
           ["ajustada", "normal", "folgada"]
         ) +
         '<p class="pv-hint">Isso nos ajuda a escolher entre tamanhos próximos.</p>' +
-        (isMale
-          ? ""
-          : '<p class="pv-hint">Para camisas femininas, o peso não segue uma tabela oficial — usamos altura, formato do corpo e caimento para a recomendação.</p>') +
+        stepHint +
         "</div>" +
         '<div class="pv-modal-footer"><button type="button" class="pv-btn pv-btn-secondary" data-pv-back>Voltar</button><button type="button" class="pv-btn pv-btn-primary" data-pv-next>Próximo</button></div>';
 
@@ -977,7 +1078,7 @@
       } else {
         saveLastResult(product.id, result.recommended);
 
-        var explainList = EXPLANATION_FACTORS[gender]
+        var explainList = EXPLANATION_FACTORS[chartUsesWeight(gender) ? "withWeight" : "noWeight"]
           .map(function (item) {
             return "<li>✓ " + item + "</li>";
           })
@@ -1193,6 +1294,7 @@
     window.ProvadorVirtual = {
       SIZE_CHARTS: SIZE_CHARTS,
       getProductGender: getProductGender,
+      getProductChartType: getProductChartType,
       calculateSizeRecommendation: calculateSizeRecommendation,
       getAvailableSizes: getAvailableSizes,
       canonicalizeSize: canonicalizeSize
@@ -1201,7 +1303,9 @@
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
+      SIZE_CHARTS: SIZE_CHARTS,
       getProductGender: getProductGender,
+      getProductChartType: getProductChartType,
       getSizeChart: getSizeChart,
       getSizeOrder: getSizeOrder,
       canonicalizeSize: canonicalizeSize,
